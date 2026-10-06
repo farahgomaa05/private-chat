@@ -147,6 +147,11 @@ function normaliseCandidate(row, index) {
       row?.Position ||
       "",
 
+    nationality:
+      row?.nationality ||
+      row?.Nationality ||
+      "",
+
     experience: Number(
       row?.experience ??
         row?.["Years of Experience"] ??
@@ -207,6 +212,13 @@ function normaliseCandidate(row, index) {
     interviewer: row?.interviewer || row?.Interviewer || "",
 
     meetLink: row?.meetLink || row?.["Interview Meet Link"] || "",
+
+    interviewScore: Number(
+      row?.interviewScore ?? row?.["Interview Score"] ?? 0
+    ),
+
+    interviewSummary:
+      row?.interviewSummary || row?.["Interview Summary"] || "",
   };
 }
 
@@ -237,6 +249,7 @@ function loadStoredSettings() {
 }
 
 export default function App() {
+  const [section, setSection] = useState(null);
   const [activePage, setActivePage] = useState("dashboard");
   const [candidates, setCandidates] = useState([]);
   const [selectedCandidate, setSelectedCandidate] = useState(null);
@@ -338,6 +351,7 @@ export default function App() {
 
     const merged = {
       status: candidate.status,
+      aiScore: candidate.aiScore ?? "",
       onboardingToken: candidate.onboardingToken || "",
       onboardingStartDate: candidate.onboardingStartDate || "",
       orientationDate: candidate.orientationDate || "",
@@ -345,6 +359,8 @@ export default function App() {
       interviewDate: candidate.interviewDate || "",
       interviewer: candidate.interviewer || "",
       meetLink: candidate.meetLink || "",
+      interviewScore: candidate.interviewScore ?? "",
+      interviewSummary: candidate.interviewSummary || "",
       ...updates,
     };
 
@@ -361,6 +377,7 @@ export default function App() {
           body: JSON.stringify({
             Email: candidateEmail,
             "Full Name": candidate.fullName,
+            "AI Score": merged.aiScore,
             Recommendation: merged.status,
             "Onboarding Token": merged.onboardingToken,
             "Onboarding Start Date": merged.onboardingStartDate,
@@ -371,6 +388,8 @@ export default function App() {
             "Interview Date": merged.interviewDate,
             Interviewer: merged.interviewer,
             "Interview Meet Link": merged.meetLink,
+            "Interview Score": merged.interviewScore,
+            "Interview Summary": merged.interviewSummary,
           }),
         });
 
@@ -477,6 +496,16 @@ export default function App() {
     });
   }
 
+  function updateCandidateScore(candidate, newScore) {
+    return patchCandidateFields(candidate, {
+      aiScore: newScore,
+    });
+  }
+
+  function updateInterviewFeedback(candidate, feedback) {
+    return patchCandidateFields(candidate, feedback);
+  }
+
   async function scheduleInterview(candidate, schedule) {
     setSaving(true);
     setError("");
@@ -562,88 +591,117 @@ export default function App() {
     };
   }, [candidates]);
 
+  function enterSection(target, defaultPage) {
+    setSection(target);
+    setActivePage(defaultPage);
+  }
+
+  if (!section) {
+    return <HomePage onSelectSection={enterSection} />;
+  }
+
   return (
     <div className="app">
       <aside className="sidebar">
-        <div className="brand">
+        <div
+          className="brand"
+          role="button"
+          tabIndex={0}
+          onClick={() => setSection(null)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" || event.key === " ") {
+              setSection(null);
+            }
+          }}
+        >
           <div className="brand-mark">A</div>
 
           <div>
             <strong>Altarouti</strong>
-            <span>Recruitment Admin</span>
+            <span>
+              {section === "marketing" ? "Marketing Admin" : "Recruitment Admin"}
+            </span>
           </div>
         </div>
 
         <nav>
-          <button
-            type="button"
-            className={`nav-item ${
-              activePage === "dashboard" ? "active" : ""
-            }`}
-            onClick={() => setActivePage("dashboard")}
-          >
-            Dashboard
-          </button>
+          {section === "hr" && (
+            <>
+              <button
+                type="button"
+                className={`nav-item ${
+                  activePage === "dashboard" ? "active" : ""
+                }`}
+                onClick={() => setActivePage("dashboard")}
+              >
+                Dashboard
+              </button>
 
-          <button
-            type="button"
-            className={`nav-item ${
-              activePage === "candidates" ? "active" : ""
-            }`}
-            onClick={() => setActivePage("candidates")}
-          >
-            Candidates
-          </button>
+              <button
+                type="button"
+                className={`nav-item ${
+                  activePage === "candidates" ? "active" : ""
+                }`}
+                onClick={() => setActivePage("candidates")}
+              >
+                Candidates
+              </button>
 
-          <button
-            type="button"
-            className={`nav-item ${
-              activePage === "interviews" ? "active" : ""
-            }`}
-            onClick={() => setActivePage("interviews")}
-          >
-            Interviews
-          </button>
+              <button
+                type="button"
+                className={`nav-item ${
+                  activePage === "interviews" ? "active" : ""
+                }`}
+                onClick={() => setActivePage("interviews")}
+              >
+                Interviews
+              </button>
 
-          <button
-            type="button"
-            className={`nav-item ${
-              activePage === "offers" ? "active" : ""
-            }`}
-            onClick={() => setActivePage("offers")}
-          >
-            Job Offers
-          </button>
+              <button
+                type="button"
+                className={`nav-item ${
+                  activePage === "offers" ? "active" : ""
+                }`}
+                onClick={() => setActivePage("offers")}
+              >
+                Job Offers
+              </button>
 
-          <button
-            type="button"
-            className={`nav-item ${
-              activePage === "onboarding" ? "active" : ""
-            }`}
-            onClick={() => setActivePage("onboarding")}
-          >
-            Onboarding
-          </button>
+              <button
+                type="button"
+                className={`nav-item ${
+                  activePage === "onboarding" ? "active" : ""
+                }`}
+                onClick={() => setActivePage("onboarding")}
+              >
+                Onboarding
+              </button>
+            </>
+          )}
 
-          <button
-            type="button"
-            className={`nav-item ${
-              activePage === "products" ? "active" : ""
-            }`}
-            onClick={() => setActivePage("products")}
-          >
-            Products
-          </button>
+          {section === "marketing" && (
+            <>
+              <button
+                type="button"
+                className={`nav-item ${
+                  activePage === "products" ? "active" : ""
+                }`}
+                onClick={() => setActivePage("products")}
+              >
+                Products
+              </button>
 
-          <button
-            type="button"
-            className={`nav-item ${
-              activePage === "marketing" ? "active" : ""
-            }`}
-            onClick={() => setActivePage("marketing")}
-          >
-            Marketing
-          </button>
+              <button
+                type="button"
+                className={`nav-item ${
+                  activePage === "marketing" ? "active" : ""
+                }`}
+                onClick={() => setActivePage("marketing")}
+              >
+                Marketing
+              </button>
+            </>
+          )}
 
           <button
             type="button"
@@ -741,6 +799,8 @@ export default function App() {
           saving={saving}
           onClose={() => setSelectedCandidate(null)}
           onStatusChange={updateCandidateStatus}
+          onScoreChange={updateCandidateScore}
+          onInterviewFeedbackChange={updateInterviewFeedback}
         />
       )}
 
@@ -751,6 +811,48 @@ export default function App() {
           onSubmit={addCandidate}
         />
       )}
+    </div>
+  );
+}
+
+function HomePage({ onSelectSection }) {
+  return (
+    <div className="home-chooser">
+      <div className="home-chooser-brand">
+        <div className="brand-mark">A</div>
+        <strong>Altarouti</strong>
+      </div>
+
+      <h1>What do you want to work on?</h1>
+      <p className="subtitle">Choose a side of the admin to continue.</p>
+
+      <div className="home-chooser-options">
+        <button
+          type="button"
+          className="home-chooser-card"
+          onClick={() => onSelectSection("hr", "dashboard")}
+        >
+          <span className="home-chooser-icon" aria-hidden="true">
+            👥
+          </span>
+          <h2>HR / Recruitment</h2>
+          <p>
+            Candidates, interviews, job offers, and onboarding.
+          </p>
+        </button>
+
+        <button
+          type="button"
+          className="home-chooser-card"
+          onClick={() => onSelectSection("marketing", "marketing")}
+        >
+          <span className="home-chooser-icon" aria-hidden="true">
+            📣
+          </span>
+          <h2>Marketing</h2>
+          <p>Products catalogue, ad campaigns, and content calendar.</p>
+        </button>
+      </div>
     </div>
   );
 }
@@ -867,26 +969,67 @@ function CandidatesPage({
   onAddCandidate,
 }) {
   const [scoreFilter, setScoreFilter] = useState("All");
+  const [nationalityFilter, setNationalityFilter] = useState("All");
+  const [positionFilter, setPositionFilter] = useState("All");
+  const [experienceFilter, setExperienceFilter] = useState("All");
+
+  const nationalityOptions = useMemo(() => {
+    const values = new Set(
+      candidates
+        .map((candidate) => candidate.nationality)
+        .filter(Boolean)
+    );
+
+    return Array.from(values).sort();
+  }, [candidates]);
+
+  const positionOptions = useMemo(() => {
+    const values = new Set(
+      candidates.map((candidate) => candidate.job).filter(Boolean)
+    );
+
+    return Array.from(values).sort();
+  }, [candidates]);
 
   const visibleCandidates = useMemo(() => {
     return filteredCandidates.filter((candidate) => {
       const score = Number(candidate.aiScore) || 0;
+      const experience = Number(candidate.experience) || 0;
 
-      if (scoreFilter === "High") {
-        return score >= 75;
+      if (scoreFilter === "High" && !(score >= 75)) return false;
+      if (scoreFilter === "Medium" && !(score >= 50 && score < 75))
+        return false;
+      if (scoreFilter === "Low" && !(score < 50)) return false;
+
+      if (
+        nationalityFilter !== "All" &&
+        candidate.nationality !== nationalityFilter
+      ) {
+        return false;
       }
 
-      if (scoreFilter === "Medium") {
-        return score >= 50 && score < 75;
+      if (
+        positionFilter !== "All" &&
+        candidate.job !== positionFilter
+      ) {
+        return false;
       }
 
-      if (scoreFilter === "Low") {
-        return score < 50;
+      if (experienceFilter !== "All") {
+        const minExperience = Number(experienceFilter);
+
+        if (experience < minExperience) return false;
       }
 
       return true;
     });
-  }, [filteredCandidates, scoreFilter]);
+  }, [
+    filteredCandidates,
+    scoreFilter,
+    nationalityFilter,
+    positionFilter,
+    experienceFilter,
+  ]);
 
   const averageScore = candidates.length
     ? Math.round(
@@ -994,6 +1137,49 @@ function CandidatesPage({
               <option value="High">75–100</option>
               <option value="Medium">50–74</option>
               <option value="Low">Below 50</option>
+            </select>
+
+            <select
+              value={nationalityFilter}
+              onChange={(event) =>
+                setNationalityFilter(event.target.value)
+              }
+            >
+              <option value="All">All nationalities</option>
+
+              {nationalityOptions.map((nationality) => (
+                <option key={nationality} value={nationality}>
+                  {nationality}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={positionFilter}
+              onChange={(event) =>
+                setPositionFilter(event.target.value)
+              }
+            >
+              <option value="All">All positions</option>
+
+              {positionOptions.map((position) => (
+                <option key={position} value={position}>
+                  {position}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={experienceFilter}
+              onChange={(event) =>
+                setExperienceFilter(event.target.value)
+              }
+            >
+              <option value="All">Any experience</option>
+              <option value="1">1+ years</option>
+              <option value="3">3+ years</option>
+              <option value="5">5+ years</option>
+              <option value="10">10+ years</option>
             </select>
           </div>
         </div>
@@ -1342,9 +1528,21 @@ function InterviewsPage({
                       <td>{candidate.job || "Not specified"}</td>
 
                       <td>
-                        <span className={getStatusClass(candidate.status)}>
-                          {candidate.status || "New"}
-                        </span>
+                        <select
+                          className={`status-select ${getStatusClass(
+                            candidate.status
+                          )}`}
+                          value={candidate.status || "New"}
+                          onChange={(event) =>
+                            onStatusChange(candidate, event.target.value)
+                          }
+                        >
+                          {statuses.map((status) => (
+                            <option key={status} value={status}>
+                              {status}
+                            </option>
+                          ))}
+                        </select>
                       </td>
 
                       <td>
@@ -2143,7 +2341,56 @@ function CandidateDrawer({
   saving,
   onClose,
   onStatusChange,
+  onScoreChange,
+  onInterviewFeedbackChange,
 }) {
+  const [scoreDraft, setScoreDraft] = useState(
+    candidate.aiScore ?? 0
+  );
+  const [interviewScoreDraft, setInterviewScoreDraft] = useState(
+    candidate.interviewScore ?? 0
+  );
+  const [interviewSummaryDraft, setInterviewSummaryDraft] = useState(
+    candidate.interviewSummary ?? ""
+  );
+
+  useEffect(() => {
+    setScoreDraft(candidate.aiScore ?? 0);
+    setInterviewScoreDraft(candidate.interviewScore ?? 0);
+    setInterviewSummaryDraft(candidate.interviewSummary ?? "");
+  }, [
+    candidate.id,
+    candidate.aiScore,
+    candidate.interviewScore,
+    candidate.interviewSummary,
+  ]);
+
+  function handleScoreSave() {
+    const clamped = Math.min(
+      100,
+      Math.max(0, Number(scoreDraft) || 0)
+    );
+
+    onScoreChange(candidate, clamped);
+  }
+
+  function handleInterviewFeedbackSave() {
+    const clamped = Math.min(
+      100,
+      Math.max(0, Number(interviewScoreDraft) || 0)
+    );
+
+    onInterviewFeedbackChange(candidate, {
+      interviewScore: clamped,
+      interviewSummary: interviewSummaryDraft,
+    });
+  }
+
+  const interviewFeedbackChanged =
+    Number(interviewScoreDraft) !==
+      Number(candidate.interviewScore || 0) ||
+    interviewSummaryDraft !== (candidate.interviewSummary || "");
+
   return (
     <div
       className="drawer-overlay"
@@ -2229,6 +2476,35 @@ function CandidateDrawer({
               {candidate.summary ||
                 "No AI summary is available."}
             </p>
+
+            <label className="form-field">
+              <span>Override AI score (0-100)</span>
+              <div className="score-editor">
+                <input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={scoreDraft}
+                  disabled={saving}
+                  onChange={(event) =>
+                    setScoreDraft(event.target.value)
+                  }
+                />
+
+                <button
+                  type="button"
+                  className="refresh-button"
+                  disabled={
+                    saving ||
+                    Number(scoreDraft) ===
+                      Number(candidate.aiScore || 0)
+                  }
+                  onClick={handleScoreSave}
+                >
+                  {saving ? "Saving..." : "Save score"}
+                </button>
+              </div>
+            </label>
           </section>
 
           <section className="detail-section">
@@ -2260,6 +2536,47 @@ function CandidateDrawer({
                 Saving status...
               </p>
             )}
+          </section>
+
+          <section className="detail-section">
+            <h3>Interview feedback</h3>
+
+            <label className="form-field">
+              <span>Interview score (0-100)</span>
+              <input
+                type="number"
+                min="0"
+                max="100"
+                value={interviewScoreDraft}
+                disabled={saving}
+                onChange={(event) =>
+                  setInterviewScoreDraft(event.target.value)
+                }
+              />
+            </label>
+
+            <label className="form-field">
+              <span>Interview summary</span>
+              <textarea
+                className="interview-summary-input"
+                rows={4}
+                placeholder="Notes on how the interview went..."
+                value={interviewSummaryDraft}
+                disabled={saving}
+                onChange={(event) =>
+                  setInterviewSummaryDraft(event.target.value)
+                }
+              />
+            </label>
+
+            <button
+              type="button"
+              className="refresh-button"
+              disabled={saving || !interviewFeedbackChanged}
+              onClick={handleInterviewFeedbackSave}
+            >
+              {saving ? "Saving..." : "Save interview feedback"}
+            </button>
           </section>
 
           {candidate.cv ? (
