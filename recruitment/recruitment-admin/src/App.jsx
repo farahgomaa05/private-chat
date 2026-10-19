@@ -1,4 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import "./App.css";
 import ProductsPage from "./ProductsPage";
 import MarketingPage from "./MarketingPage";
@@ -73,6 +85,71 @@ const statuses = [
   "Hired",
   "Rejected",
 ];
+
+const STATUS_COLORS = {
+  New: "#6ea37c",
+  Shortlisted: "#25593a",
+  "Manual Review": "#e3a008",
+  "Interview Invite Sent": "#3f7d57",
+  "Interview Scheduled": "#1a7a6b",
+  "Offer Stage": "#49745b",
+  Hired: "#14632f",
+  Rejected: "#b23a3a",
+};
+
+const SCORE_BUCKET_COLORS = ["#b23a3a", "#e3a008", "#14632f"];
+
+function buildStatusChartData(candidates) {
+  return statuses.map((status) => ({
+    status,
+    count: candidates.filter(
+      (candidate) => (candidate.status || "New") === status
+    ).length,
+  }));
+}
+
+function buildScoreDistribution(candidates) {
+  const buckets = [
+    { label: "0-49", min: 0, max: 49 },
+    { label: "50-74", min: 50, max: 74 },
+    { label: "75-100", min: 75, max: 100 },
+  ];
+
+  return buckets.map((bucket) => ({
+    label: bucket.label,
+    count: candidates.filter((candidate) => {
+      const score = Number(candidate.aiScore) || 0;
+      return score >= bucket.min && score <= bucket.max;
+    }).length,
+  }));
+}
+
+function buildApplicationsOverTime(candidates) {
+  const counts = new Map();
+
+  for (const candidate of candidates) {
+    if (!candidate.appliedAt) continue;
+
+    const date = new Date(candidate.appliedAt);
+    if (Number.isNaN(date.getTime())) continue;
+
+    const key = date.toLocaleDateString(undefined, {
+      month: "short",
+      year: "numeric",
+    });
+
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+
+  return Array.from(counts.entries())
+    .map(([month, count]) => ({
+      month,
+      count,
+      sortKey: new Date(month).getTime(),
+    }))
+    .sort((a, b) => a.sortKey - b.sortKey)
+    .slice(-6);
+}
 
 function getScoreClass(score) {
   const numericScore = Number(score) || 0;
@@ -603,17 +680,7 @@ export default function App() {
   return (
     <div className="app">
       <aside className="sidebar">
-        <div
-          className="brand"
-          role="button"
-          tabIndex={0}
-          onClick={() => setSection(null)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              setSection(null);
-            }
-          }}
-        >
+        <div className="brand">
           <div className="brand-mark">A</div>
 
           <div>
@@ -623,6 +690,14 @@ export default function App() {
             </span>
           </div>
         </div>
+
+        <button
+          type="button"
+          className="switch-admin-button"
+          onClick={() => setSection(null)}
+        >
+          ← Switch admin
+        </button>
 
         <nav>
           {section === "hr" && (
@@ -858,6 +933,7 @@ function HomePage({ onSelectSection }) {
 }
 
 function DashboardPage({
+  candidates,
   filteredCandidates,
   statistics,
   search,
@@ -868,6 +944,21 @@ function DashboardPage({
   loadCandidates,
   onSelectCandidate,
 }) {
+  const statusChartData = useMemo(
+    () => buildStatusChartData(candidates),
+    [candidates]
+  );
+
+  const scoreDistributionData = useMemo(
+    () => buildScoreDistribution(candidates),
+    [candidates]
+  );
+
+  const applicationsOverTimeData = useMemo(
+    () => buildApplicationsOverTime(candidates),
+    [candidates]
+  );
+
   return (
     <>
       <header className="page-header">
@@ -909,6 +1000,98 @@ function DashboardPage({
           label="Rejected"
           value={statistics.rejected}
         />
+      </section>
+
+      <section className="charts-grid">
+        <article className="panel chart-panel">
+          <div className="toolbar">
+            <div>
+              <h2>Pipeline by status</h2>
+              <p>Where every applicant currently sits.</p>
+            </div>
+          </div>
+
+          <ResponsiveContainer width="100%" height={260}>
+            <BarChart data={statusChartData}>
+              <CartesianGrid vertical={false} stroke="#e3e9e4" />
+              <XAxis
+                dataKey="status"
+                tick={{ fontSize: 11 }}
+                interval={0}
+                angle={-25}
+                textAnchor="end"
+                height={70}
+              />
+              <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+              <Tooltip />
+              <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                {statusChartData.map((entry) => (
+                  <Cell
+                    key={entry.status}
+                    fill={STATUS_COLORS[entry.status] || "#25593a"}
+                  />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </article>
+
+        <article className="panel chart-panel">
+          <div className="toolbar">
+            <div>
+              <h2>AI score distribution</h2>
+              <p>How candidates score once screened.</p>
+            </div>
+          </div>
+
+          <ResponsiveContainer width="100%" height={260}>
+            <BarChart data={scoreDistributionData}>
+              <CartesianGrid vertical={false} stroke="#e3e9e4" />
+              <XAxis dataKey="label" tick={{ fontSize: 12 }} />
+              <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+              <Tooltip />
+              <Bar dataKey="count" radius={[6, 6, 0, 0]}>
+                {scoreDistributionData.map((entry, index) => (
+                  <Cell
+                    key={entry.label}
+                    fill={SCORE_BUCKET_COLORS[index]}
+                  />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </article>
+
+        <article className="panel chart-panel chart-panel-wide">
+          <div className="toolbar">
+            <div>
+              <h2>Applications over time</h2>
+              <p>Volume of applicants by month received.</p>
+            </div>
+          </div>
+
+          {applicationsOverTimeData.length === 0 ? (
+            <div className="empty-state">
+              Not enough dated applications yet to chart a trend.
+            </div>
+          ) : (
+            <ResponsiveContainer width="100%" height={260}>
+              <LineChart data={applicationsOverTimeData}>
+                <CartesianGrid vertical={false} stroke="#e3e9e4" />
+                <XAxis dataKey="month" tick={{ fontSize: 12 }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 12 }} />
+                <Tooltip />
+                <Line
+                  type="monotone"
+                  dataKey="count"
+                  stroke="#25593a"
+                  strokeWidth={2.5}
+                  dot={{ r: 4, fill: "#25593a" }}
+                />
+              </LineChart>
+            </ResponsiveContainer>
+          )}
+        </article>
       </section>
 
       <section className="panel">

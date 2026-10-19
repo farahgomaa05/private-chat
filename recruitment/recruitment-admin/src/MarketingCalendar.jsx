@@ -1,8 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+
+const API_URL = import.meta.env.VITE_API_URL || "";
 
 const PLATFORMS = ["Instagram", "Facebook", "Snapchat", "TikTok"];
 const EVENT_TYPES = ["Event", "Ad", "Campaign"];
-const STORAGE_KEY = "marketingCalendarEvents";
 
 function defaultTodos() {
   return [
@@ -14,21 +15,17 @@ function defaultTodos() {
   ];
 }
 
-function loadEvents() {
+function parseTodos(value) {
   try {
-    const stored = window.localStorage.getItem(STORAGE_KEY);
-    return stored ? JSON.parse(stored) : [];
+    const parsed = typeof value === "string" ? JSON.parse(value) : value;
+    return Array.isArray(parsed) && parsed.length ? parsed : defaultTodos();
   } catch {
-    return [];
+    return defaultTodos();
   }
 }
 
-function saveEvents(events) {
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
-  } catch {
-    // localStorage may be unavailable; events still apply for this session
-  }
+function isTrue(value) {
+  return String(value).trim().toLowerCase() === "true";
 }
 
 function generateId() {
@@ -55,6 +52,78 @@ function formatDate(dateValue) {
   });
 }
 
+function normaliseEvent(row) {
+  return {
+    id: row?.["Event ID"] || row?.id || generateId(),
+    title: row?.Title || row?.title || "Untitled",
+    type: row?.Type || row?.type || "Campaign",
+    date: row?.Date || row?.date || "",
+    platforms: String(row?.Platforms || row?.platforms || "")
+      .split(",")
+      .map((platform) => platform.trim())
+      .filter(Boolean),
+    todos: parseTodos(row?.Todos ?? row?.todos),
+    design: {
+      notes: row?.["Design Notes"] || "",
+      designApproved: isTrue(row?.["Design Approved"]),
+    },
+    copyright: {
+      notes: row?.["Copyright Notes"] || "",
+      copyrightApproved: isTrue(row?.["Copyright Approved"]),
+    },
+    content: {
+      notes: row?.["Content Notes"] || "",
+      contentApproved: isTrue(row?.["Content Approved"]),
+    },
+    status: row?.Status || row?.status || "Planning",
+    publishedAt: row?.["Published At"] || "",
+  };
+}
+
+function eventToFields(event) {
+  return {
+    "Event ID": event.id,
+    Title: event.title,
+    Type: event.type,
+    Date: event.date,
+    Platforms: event.platforms.join(", "),
+    Status: event.status,
+    "Published At": event.publishedAt,
+    Todos: JSON.stringify(event.todos),
+    "Design Notes": event.design.notes,
+    "Design Approved": event.design.designApproved,
+    "Copyright Notes": event.copyright.notes,
+    "Copyright Approved": event.copyright.copyrightApproved,
+    "Content Notes": event.content.notes,
+    "Content Approved": event.content.contentApproved,
+  };
+}
+
+function buildEventFromPlan(item) {
+  const rawType = String(item?.type || "Campaign").trim();
+  const type =
+    EVENT_TYPES.find((option) => option.toLowerCase() === rawType.toLowerCase()) ||
+    "Campaign";
+
+  const platforms = Array.isArray(item?.platforms)
+    ? item.platforms.filter((platform) => PLATFORMS.includes(platform))
+    : [];
+
+  return {
+    id: generateId(),
+    title: String(item?.title || "Untitled").trim(),
+    type,
+    date: item?.date || "",
+    platforms,
+    todos: defaultTodos(),
+    design: { notes: "", designApproved: false },
+    copyright: { notes: "", copyrightApproved: false },
+    content: { notes: item?.notes || "", contentApproved: false },
+    status: "Planning",
+    publishedAt: "",
+  };
+}
+
 const emptyDraft = {
   title: "",
   type: "Event",
@@ -63,20 +132,157 @@ const emptyDraft = {
 };
 
 export default function MarketingCalendar() {
-  const [events, setEvents] = useState(loadEvents);
+  const [events, setEvents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
   const [showAddForm, setShowAddForm] = useState(false);
   const [draft, setDraft] = useState(emptyDraft);
   const [selectedEventId, setSelectedEventId] = useState("");
+  const [aiPrompt, setAiPrompt] = useState("");
+  const [generatingPlan, setGeneratingPlan] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [aiSuccess, setAiSuccess] = useState("");
 
-  function persist(nextEvents) {
-    setEvents(nextEvents);
-    saveEvents(nextEvents);
+  useEffect(() => {
+    loadEvents();
+  }, []);
+
+  async function loadEvents() {
+    setLoading(true);
+    setError("");
+
+    try {
+      if (!API_URL) {
+        setEvents([]);
+        return;
+      }
+
+      const response = await fetch(`${API_URL}/marketing/calendar`);
+
+      if (!response.ok) {
+        throw new Error(`Server returned ${response.status}.`);
+      }
+
+      const data = await response.json();
+      const rows = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.events)
+        ? data.events
+        : [];
+
+      setEvents(
+        rows
+          .map(normaliseEvent)
+          .filter((event) => event.status !== "Deleted")
+      );
+    } catch (requestError) {
+      console.error("Calendar loading error:", requestError);
+      setError(
+        "Could not load the shared calendar. The calendar workflow may not be configured yet."
+      );
+      setEvents([]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function createEvent(event) {
+    setSaving(true);
+    setError("");
+
+    try {
+      if (API_URL) {
+        const response = await fetch(`${API_URL}/marketing/calendar/add`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(eventToFields(event)),
+        });
+
+        if (!response.ok) {
+          throw new Error(`Server returned ${response.status}.`);
+        }
+      }
+
+      setEvents((current) => [...current, event]);
+    } catch (requestError) {
+      console.error("Calendar add error:", requestError);
+      setError(
+        "The event could not be saved to the shared calendar. The add workflow may not be configured yet."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function patchEvent(id, updates) {
+    const current = events.find((event) => event.id === id);
+    if (!current) return;
+
+    const merged = { ...current, ...updates };
+
+    setSaving(true);
+    setError("");
+
+    try {
+      if (API_URL) {
+        const response = await fetch(`${API_URL}/marketing/calendar/update`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(eventToFields(merged)),
+        });
+
+        if (!response.ok) {
+          throw new Error(`Server returned ${response.status}.`);
+        }
+      }
+
+      setEvents((currentEvents) =>
+        currentEvents.map((event) => (event.id === id ? merged : event))
+      );
+    } catch (requestError) {
+      console.error("Calendar update error:", requestError);
+      setError(
+        "The change could not be saved to the shared calendar. The update workflow may not be configured yet."
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function deleteEvent(id) {
+    setSaving(true);
+    setError("");
+
+    try {
+      if (API_URL) {
+        const response = await fetch(`${API_URL}/marketing/calendar/delete`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ "Event ID": id }),
+        });
+
+        if (!response.ok) {
+          throw new Error(`Server returned ${response.status}.`);
+        }
+      }
+
+      setEvents((current) => current.filter((event) => event.id !== id));
+      if (selectedEventId === id) setSelectedEventId("");
+    } catch (requestError) {
+      console.error("Calendar delete error:", requestError);
+      setError(
+        "The event could not be deleted from the shared calendar. The delete workflow may not be configured yet."
+      );
+    } finally {
+      setSaving(false);
+    }
   }
 
   function addEvent() {
     if (!draft.title.trim()) return;
 
-    const event = {
+    createEvent({
       id: generateId(),
       title: draft.title.trim(),
       type: draft.type,
@@ -88,43 +294,82 @@ export default function MarketingCalendar() {
       content: { notes: "", contentApproved: false },
       status: "Planning",
       publishedAt: "",
-    };
+    });
 
-    persist([...events, event]);
     setDraft(emptyDraft);
     setShowAddForm(false);
-  }
-
-  function deleteEvent(id) {
-    persist(events.filter((event) => event.id !== id));
-    if (selectedEventId === id) setSelectedEventId("");
-  }
-
-  function updateEvent(id, updates) {
-    persist(
-      events.map((event) =>
-        event.id === id ? { ...event, ...updates } : event
-      )
-    );
   }
 
   function toggleTodo(event, todoId) {
     const todos = event.todos.map((todo) =>
       todo.id === todoId ? { ...todo, done: !todo.done } : todo
     );
-    updateEvent(event.id, { todos });
+    patchEvent(event.id, { todos });
   }
 
   function updateCreative(event, section, updates) {
-    updateEvent(event.id, { [section]: { ...event[section], ...updates } });
+    patchEvent(event.id, { [section]: { ...event[section], ...updates } });
   }
 
   function publishEvent(event) {
-    updateEvent(event.id, {
+    patchEvent(event.id, {
       status: "Published",
       publishedAt: new Date().toISOString(),
       todos: event.todos.map((todo) => ({ ...todo, done: true })),
     });
+  }
+
+  async function generateCampaignPlan() {
+    if (!aiPrompt.trim()) return;
+
+    setGeneratingPlan(true);
+    setAiError("");
+    setAiSuccess("");
+
+    try {
+      if (!API_URL) {
+        throw new Error("No API URL configured.");
+      }
+
+      const response = await fetch(`${API_URL}/marketing/generate-calendar`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: aiPrompt,
+          today: new Date().toISOString().slice(0, 10),
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error(`Server returned ${response.status}.`);
+      }
+
+      const data = await response.json();
+      const rawItems = Array.isArray(data)
+        ? data
+        : Array.isArray(data?.events)
+        ? data.events
+        : [];
+
+      if (!rawItems.length) {
+        throw new Error("The AI did not return any events.");
+      }
+
+      await loadEvents();
+      setAiSuccess(
+        `Added ${rawItems.length} item${
+          rawItems.length === 1 ? "" : "s"
+        } to the shared calendar.`
+      );
+      setAiPrompt("");
+    } catch (requestError) {
+      console.error("Campaign plan generation error:", requestError);
+      setAiError(
+        "Could not generate a campaign plan. The AI calendar workflow may not be configured yet."
+      );
+    } finally {
+      setGeneratingPlan(false);
+    }
   }
 
   const selectedEvent = events.find((event) => event.id === selectedEventId);
@@ -186,7 +431,7 @@ export default function MarketingCalendar() {
     <>
       <header className="page-header">
         <div>
-          <p className="eyebrow">Yearly plan</p>
+          <p className="eyebrow">Yearly plan · shared with the team</p>
           <h1>Content calendar</h1>
           <p className="subtitle">
             Select events for the year, plan them across platforms and track
@@ -194,20 +439,72 @@ export default function MarketingCalendar() {
           </p>
         </div>
 
-        <button
-          type="button"
-          className="refresh-button"
-          onClick={() => setShowAddForm((current) => !current)}
-        >
-          {showAddForm ? "Cancel" : "Add event"}
-        </button>
+        <div className="page-header-actions">
+          <button
+            type="button"
+            className="refresh-button"
+            onClick={loadEvents}
+            disabled={loading}
+          >
+            {loading ? "Refreshing..." : "Refresh calendar"}
+          </button>
+
+          <button
+            type="button"
+            className="refresh-button"
+            onClick={() => setShowAddForm((current) => !current)}
+          >
+            {showAddForm ? "Cancel" : "Add event"}
+          </button>
+        </div>
       </header>
+
+      {error && <div className="alert">{error}</div>}
 
       <section className="stats-grid">
         <StatCard label="Planned for the year" value={stats.total} />
         <StatCard label="This month" value={stats.thisMonth} />
         <StatCard label="Pending" value={stats.pending} />
         <StatCard label="Published" value={stats.published} />
+      </section>
+
+      <section className="panel" style={{ marginBottom: 24 }}>
+        <div className="toolbar">
+          <div>
+            <h2>Generate a campaign plan with AI</h2>
+            <p>
+              Describe what you want (e.g. "Ramadan campaign plan with 4
+              posts across March") and let AI draft the calendar items for
+              the whole team.
+            </p>
+          </div>
+        </div>
+
+        {aiError && <div className="alert">{aiError}</div>}
+        {aiSuccess && <div className="alert alert-success">{aiSuccess}</div>}
+
+        <div className="marketing-form">
+          <label className="form-field">
+            <span>Prompt</span>
+            <textarea
+              className="form-textarea"
+              rows={3}
+              placeholder="e.g. Plan a back-to-school campaign across Instagram and TikTok for September, with a teaser, launch post, and closing offer."
+              value={aiPrompt}
+              onChange={(event) => setAiPrompt(event.target.value)}
+            />
+          </label>
+
+          <button
+            type="button"
+            className="refresh-button"
+            style={{ marginTop: 16 }}
+            onClick={generateCampaignPlan}
+            disabled={generatingPlan || !aiPrompt.trim()}
+          >
+            {generatingPlan ? "Generating..." : "Generate plan with AI"}
+          </button>
+        </div>
       </section>
 
       <section className="panel" style={{ marginBottom: 24 }}>
@@ -297,9 +594,9 @@ export default function MarketingCalendar() {
                 className="refresh-button"
                 style={{ marginTop: 16 }}
                 onClick={addEvent}
-                disabled={!draft.title.trim()}
+                disabled={!draft.title.trim() || saving}
               >
-                Add to calendar
+                {saving ? "Adding..." : "Add to calendar"}
               </button>
             </div>
           </div>
@@ -316,7 +613,9 @@ export default function MarketingCalendar() {
           </div>
         </div>
 
-        {events.length === 0 ? (
+        {loading ? (
+          <div className="empty-state">Loading calendar...</div>
+        ) : events.length === 0 ? (
           <div className="empty-state">
             No events planned yet. Add the first event, ad or campaign for
             the year.
@@ -345,6 +644,7 @@ export default function MarketingCalendar() {
       {selectedEvent && (
         <EventDrawer
           event={selectedEvent}
+          saving={saving}
           onClose={() => setSelectedEventId("")}
           onToggleTodo={(todoId) => toggleTodo(selectedEvent, todoId)}
           onUpdateCreative={(section, updates) =>
@@ -426,6 +726,7 @@ function EventCard({ event, onOpen }) {
 
 function EventDrawer({
   event,
+  saving,
   onClose,
   onToggleTodo,
   onUpdateCreative,
@@ -470,6 +771,7 @@ function EventDrawer({
                   <input
                     type="checkbox"
                     checked={todo.done}
+                    disabled={saving}
                     onChange={() => onToggleTodo(todo.id)}
                   />
                   <strong>{todo.label}</strong>
@@ -482,6 +784,7 @@ function EventDrawer({
             title="Design"
             notes={event.design.notes}
             approved={event.design.designApproved}
+            saving={saving}
             onChange={(updates) => onUpdateCreative("design", updates)}
             approvedField="designApproved"
           />
@@ -490,6 +793,7 @@ function EventDrawer({
             title="Copyright"
             notes={event.copyright.notes}
             approved={event.copyright.copyrightApproved}
+            saving={saving}
             onChange={(updates) => onUpdateCreative("copyright", updates)}
             approvedField="copyrightApproved"
           />
@@ -498,6 +802,7 @@ function EventDrawer({
             title="Content"
             notes={event.content.notes}
             approved={event.content.contentApproved}
+            saving={saving}
             onChange={(updates) => onUpdateCreative("content", updates)}
             approvedField="contentApproved"
           />
@@ -520,7 +825,7 @@ function EventDrawer({
             <button
               type="button"
               className="refresh-button marketing-publish-button"
-              disabled={!canPublish}
+              disabled={!canPublish || saving}
               onClick={onPublish}
               title={
                 canPublish
@@ -535,6 +840,7 @@ function EventDrawer({
           <button
             type="button"
             className="secondary-button"
+            disabled={saving}
             onClick={onDelete}
           >
             Delete event
@@ -545,7 +851,20 @@ function EventDrawer({
   );
 }
 
-function CreativeSection({ title, notes, approved, onChange, approvedField }) {
+function CreativeSection({
+  title,
+  notes,
+  approved,
+  saving,
+  onChange,
+  approvedField,
+}) {
+  const [notesDraft, setNotesDraft] = useState(notes);
+
+  useEffect(() => {
+    setNotesDraft(notes);
+  }, [notes]);
+
   return (
     <section className="detail-section">
       <h3>{title}</h3>
@@ -555,8 +874,12 @@ function CreativeSection({ title, notes, approved, onChange, approvedField }) {
         <textarea
           className="form-textarea"
           rows={3}
-          value={notes}
-          onChange={(event) => onChange({ notes: event.target.value })}
+          disabled={saving}
+          value={notesDraft}
+          onChange={(event) => setNotesDraft(event.target.value)}
+          onBlur={() => {
+            if (notesDraft !== notes) onChange({ notes: notesDraft });
+          }}
         />
       </label>
 
@@ -564,6 +887,7 @@ function CreativeSection({ title, notes, approved, onChange, approvedField }) {
         <input
           type="checkbox"
           checked={approved}
+          disabled={saving}
           onChange={(event) =>
             onChange({ [approvedField]: event.target.checked })
           }

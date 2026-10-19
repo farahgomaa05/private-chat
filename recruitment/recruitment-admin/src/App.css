@@ -31,6 +31,23 @@ button {
   min-height: 100vh;
 }
 
+.charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 18px;
+  margin-bottom: 24px;
+}
+
+.chart-panel-wide {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 900px) {
+  .charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 .home-chooser {
   display: flex;
   flex-direction: column;
@@ -121,8 +138,24 @@ button {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-bottom: 42px;
-  cursor: pointer;
+  margin-bottom: 20px;
+}
+
+.switch-admin-button {
+  width: 100%;
+  margin-bottom: 26px;
+  padding: 10px 14px;
+  border: 1px solid #3a5546;
+  border-radius: 9px;
+  color: white;
+  background: #1a3024;
+  font-size: 13px;
+  font-weight: 700;
+  text-align: left;
+}
+
+.switch-admin-button:hover {
+  background: #25593a;
 }
 
 .brand-mark {
